@@ -299,6 +299,7 @@
   role: "TEACHER", email: user.email || "", username: user.username || "",
   displayName: user.displayName || ""
 }));
+     window.addEventListener("beforeunload", e => { if (sheet && dirtyCount()) { e.preventDefault(); e.returnValue = ""; } });
     tpUser = user; sheet = null;
     $("loginSection").style.display = "none";
     $("dashboard").style.display = "block";
