@@ -633,6 +633,7 @@ async function restoreSession() {
   const token = sessionStorage.getItem("wes_session_token");
   const saved = sessionStorage.getItem("wes_user");
   if (!token || !saved) return;
+  if (!user.role) return;
 
   try {
     const user = JSON.parse(saved);
