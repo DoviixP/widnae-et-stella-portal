@@ -14,7 +14,7 @@
       signIn: "Sign in", signingIn: "Signing in...", signInFailed: "Sign-in failed.",
       invalidLogin: "The server returned an invalid login response.",
       requestFailed: "Request failed ({status}).",
-      roleTeacher: "TEACHER",
+      roleTeacher: "TEACHER",shareWith: "Share with", share: "Share", cancel: "Cancel",
       teacherDashboard: "Teacher Dashboard", myClasses: "My classes and subjects",
       clickHint: "Click a class to enter marks. A {tick} means you marked it as complete.",
       colClass: "Class", colSubject: "Subject", colCoef: "Coef", colMarksBySeq: "Marks by sequence",
@@ -98,7 +98,7 @@
       stComplete: "✓ terminée", stNotStarted: "non commencée",
       unsaved: "Vous avez des notes non enregistrées. Quitter sans les enregistrer ?",
       loadingSheet: "Chargement de la feuille de notes...", backToClasses: "Retour à mes classes", myClassesBtn: "← Mes classes",
-      coefParen: "(coef {c})",
+      coefParen: "(coef {c})",shareWith: "Partager avec", share: "Partager", cancel: "Annuler",
       completeTitle: "✓ Marquée comme terminée.",
       completeBody: "Ces notes sont verrouillées. Pour corriger quelque chose, demandez à l'administration de les rouvrir.",
       closedSeq: "Cette séquence est clôturée. Les notes ne peuvent plus être modifiées.",
@@ -594,21 +594,45 @@
     }
   };
 
-  window.renderTeacherAssignments = function () {
-    const body = $("assignmentTableBody"); if (!body) return;
-    const q = ($("assignmentSearch")?.value || "").trim().toLowerCase();
-    const items = (teacherAssignmentData.assignments || []).filter(a =>
-      !q || [a.teacherName, a.teacherEmail, a.className, a.subjectName].join(" ").toLowerCase().includes(q));
-    if (!items.length) { body.innerHTML = `<tr><td colspan="5">${t("noAssignFound")}</td></tr>`; return; }
-    body.innerHTML = items.map(a => {
-      const on = a.status === "ACTIVE";
-      return `<tr>
-        <td><strong>${esc(a.teacherName)}</strong><br><small>${esc(a.teacherEmail)}</small></td>
-        <td>${esc(a.className)}</td><td>${esc(a.subjectName)}</td>
-        <td><span class="teacher-pill ${on ? "active" : "inactive"}">${on ? t("pillActive") : t("pillRemoved")}</span></td>
-        <td><button class="${on ? "teacher-danger" : "teacher-success"}" onclick="setTeacherAssignmentStatus('${esc(a.assignmentId)}','${on ? "INACTIVE" : "ACTIVE"}')">${on ? t("remove") : t("restore")}</button></td></tr>`;
-    }).join("");
-  };
+window.renderTeacherAssignments = function () {
+  const body = $("assignmentTableBody"); if (!body) return;
+  const q = ($("assignmentSearch")?.value || "").trim().toLowerCase();
+  const all = teacherAssignmentData.assignments || [];
+  const items = all.filter(a =>
+    !q || [a.teacherName, a.teacherEmail, a.className, a.subjectName].join(" ").toLowerCase().includes(q));
+  if (!items.length) { body.innerHTML = `<tr><td colspan="5">${t("noAssignFound")}</td></tr>`; return; }
+
+  body.innerHTML = items.map(a => {
+    const on = a.status === "ACTIVE";
+    const aid = esc(a.assignmentId);
+    let shareHtml = "";
+    if (on) {
+      // use ALL assignments (not the filtered list) to know who already has this class-subject
+      const already = new Set(all
+        .filter(x => x.classSubjectId === a.classSubjectId && x.status === "ACTIVE")
+        .map(x => x.teacherId));
+      const options = (teacherAssignmentData.teachers || [])
+        .filter(x => !already.has(x.teacherId))
+        .map(x => `<option value="${esc(x.teacherId)}">${esc(x.name || x.username || x.email)}</option>`)
+        .join("");
+      shareHtml = `
+        <button class="teacher-share" onclick="toggleShareBox('${aid}')">${t("shareWith")}</button>
+        <div class="share-box" id="shareBox-${aid}">
+          <select id="shareSelect-${aid}"><option value="">${t("selectTeacher")}</option>${options}</select>
+          <button class="teacher-primary" onclick="confirmShare('${aid}','${esc(a.classSubjectId)}')">${t("share")}</button>
+          <button class="teacher-action" onclick="toggleShareBox('${aid}')">${t("cancel")}</button>
+        </div>`;
+    }
+    return `<tr>
+      <td><strong>${esc(a.teacherName)}</strong><br><small>${esc(a.teacherEmail)}</small></td>
+      <td>${esc(a.className)}</td><td>${esc(a.subjectName)}</td>
+      <td><span class="teacher-pill ${on ? "active" : "inactive"}">${on ? t("pillActive") : t("pillRemoved")}</span></td>
+      <td>
+        <button class="${on ? "teacher-danger" : "teacher-success"}" onclick="setTeacherAssignmentStatus('${aid}','${on ? "INACTIVE" : "ACTIVE"}')">${on ? t("remove") : t("restore")}</button>
+        ${shareHtml}
+      </td></tr>`;
+  }).join("");
+};
 
   window.tpAutoPreview = async function () {
     const box = $("tpAuto"); box.textContent = t("checking");
