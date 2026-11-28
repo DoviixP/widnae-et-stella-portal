@@ -295,6 +295,10 @@
   let tpUser = null, sheet = null;
 
   async function teacherHome(user) {
+     sessionStorage.setItem("wes_user", JSON.stringify({
+  role: "TEACHER", email: user.email || "", username: user.username || "",
+  displayName: user.displayName || ""
+}));
     tpUser = user; sheet = null;
     $("loginSection").style.display = "none";
     $("dashboard").style.display = "block";
