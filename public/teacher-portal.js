@@ -293,7 +293,7 @@
   };
 
   let tpUser = null, sheet = null;
-  let myAssignmentsCache = null, myAssignmentsCacheAt = 0;
+  let myAssignmentsCache = null;
 
   async function teacherHome(user) {
      sessionStorage.setItem("wes_user", JSON.stringify({
@@ -302,7 +302,7 @@
 }));
      window.addEventListener("beforeunload", e => { if (sheet && dirtyCount()) { e.preventDefault(); e.returnValue = ""; } });
     tpUser = user; sheet = null;
-    myAssignmentsCache = null; myAssignmentsCacheAt = 0;
+    myAssignmentsCache = null;
     $("loginSection").style.display = "none";
     $("dashboard").style.display = "block";
     $("userEmail").textContent = user.displayName || user.username || user.email || "";
@@ -330,12 +330,11 @@
   async function tpLoadMine() {
     try {
       let r = myAssignmentsCache;
-      // Returning from a mark sheet reuses the existing assignment summary for
-      // 30 seconds; the server still rechecks authorization when a sheet opens.
-      if (!r || Date.now() - myAssignmentsCacheAt > 30000) {
+      // Keep the assignment summary for this login session. Mark saves/submissions
+      // patch its progress locally; opening a sheet still rechecks authorization.
+      if (!r) {
         r = await portalControlRequest("getMyAssignments");
         myAssignmentsCache = r;
-        myAssignmentsCacheAt = Date.now();
       }
       const items = r.assignments || [], seqs = r.sequences || [];
       const chip = (q, p) => {
@@ -346,14 +345,41 @@
       };
       $("tpMyBody").innerHTML = items.length ? items.map(a => {
         const done = seqs.length > 0 && seqs.every(q => a.progress && a.progress[q.sequenceId] && a.progress[q.sequenceId].status === "SUBMITTED");
-        return `<tr class="tp-row" onclick="tpOpenSheet('${esc(a.classSubjectId)}')">
-          <td>${esc(a.className)}</td><td>${done ? '<span class="tp-tick">✓</span> ' : ""}${esc(a.subjectName)}</td><td>${esc(a.coefficient)}</td>
-          <td>${seqs.map(q => chip(q, a.progress && a.progress[q.sequenceId])).join("")}</td><td><button class="tp-btn" type="button">${t("enterMarks")}</button></td></tr>`;
+        return `<tr class="tp-row" data-cs-id="${esc(a.classSubjectId)}" onclick="tpOpenSheet('${esc(a.classSubjectId)}')">
+          <td>${esc(a.className)}</td><td data-role="subject">${done ? '<span class="tp-tick">✓</span> ' : ""}${esc(a.subjectName)}</td><td>${esc(a.coefficient)}</td>
+          <td data-role="progress">${seqs.map(q => `<span data-seq-id="${esc(q.sequenceId)}">${chip(q, a.progress && a.progress[q.sequenceId])}</span>`).join("")}</td><td><button class="tp-btn" type="button">${t("enterMarks")}</button></td></tr>`;
       }).join("") : `<tr><td colspan="5">${t("noAssign")}</td></tr>`;
     } catch (err) {
       $("tpMyBody").innerHTML = `<tr><td colspan="5">${t("unableLoadClasses")}</td></tr>`;
       $("tpMyMsg").textContent = err.message;
     }
+  }
+
+  // Keep the teacher's assignment summary in sync without refetching or rebuilding it.
+  function tpUpdateAssignmentProgress(csId, seqId, entered, total, status) {
+    if (myAssignmentsCache && Array.isArray(myAssignmentsCache.assignments)) {
+      const a = myAssignmentsCache.assignments.find(x => String(x.classSubjectId) === String(csId));
+      if (a) {
+        a.progress = a.progress || {};
+        a.progress[seqId] = { entered: Number(entered) || 0, total: Number(total) || 0, status: status };
+      }
+    }
+    const row = [...document.querySelectorAll('#tpMyBody tr[data-cs-id]')]
+      .find(el => el.dataset.csId === String(csId));
+    if (!row) return;
+    const slot = [...row.querySelectorAll('[data-seq-id]')]
+      .find(el => el.dataset.seqId === String(seqId));
+    if (slot) {
+      const n = Number(entered) || 0, all = Number(total) || 0;
+      const label = status === 'SUBMITTED' ? t('stComplete') : (status === 'IN_PROGRESS' ? n + '/' + all : t('stNotStarted'));
+      const cls = status === 'SUBMITTED' ? 'done' : (status === 'IN_PROGRESS' ? 'part' : '');
+      slot.innerHTML = `<span class="tp-chip ${cls}">${esc(t('seq', { n: (myAssignmentsCache?.sequences || []).find(q => String(q.sequenceId) === String(seqId))?.number || '?' }))}: ${esc(label)}</span>`;
+    }
+    const a = myAssignmentsCache?.assignments?.find(x => String(x.classSubjectId) === String(csId));
+    const seqs = myAssignmentsCache?.sequences || [];
+    const done = !!a && seqs.length > 0 && seqs.every(q => a.progress && a.progress[q.sequenceId] && a.progress[q.sequenceId].status === 'SUBMITTED');
+    const subject = row.querySelector('[data-role="subject"]');
+    if (subject && a) subject.innerHTML = `${done ? '<span class="tp-tick">✓</span> ' : ''}${esc(a.subjectName)}`;
   }
 
   const dirtyCount = () => (sheet ? Object.keys(sheet.dirty).length : 0);
@@ -400,13 +426,13 @@
         <div class="tp-bar"><label for="tpSeqSel"><strong>${t("seqLong")}</strong></label>
           <select id="tpSeqSel" onchange="tpOpenSheet('${esc(sheet.csId)}', this.value)" style="padding:9px;border:1px solid #d8dee8;border-radius:7px">${seqOpts}</select>
           <span id="tpCount" style="font-size:13px;color:#53647a"></span></div>
-        ${banner}
+        <div id="tpSheetBanner">${banner}</div>
         <p style="font-size:13px;color:#53647a;margin-bottom:8px">${t("sheetHint")}</p>
         <div class="assignment-table-wrap"><table class="assignment-table">
           <thead><tr><th>#</th><th>${t("colMatricule")}</th><th>${t("colStudent")}</th><th>${t("colMark")}</th></tr></thead>
           <tbody id="tpSheetBody">${rows || `<tr><td colspan="4">${t("noStudents")}</td></tr>`}</tbody></table></div>
-        ${d.locked ? "" : `<div class="tp-bar"><button class="tp-btn" type="button" onclick="tpSave()">${t("saveMarks")}</button>
-          <button class="tp-btn alt" type="button" onclick="tpComplete()">${t("markComplete")}</button></div>`}
+        <div id="tpSheetActions">${d.locked ? "" : `<div class="tp-bar"><button class="tp-btn" type="button" onclick="tpSave()">${t("saveMarks")}</button>
+          <button class="tp-btn alt" type="button" onclick="tpComplete()">${t("markComplete")}</button></div>`}</div>
         <p id="tpSheetMsg" role="status" style="font-size:13px"></p>
       </section>`;
     const body = $("tpSheetBody");
@@ -446,7 +472,9 @@
       const r = await portalControlRequest("saveMarks", { classSubjectId: sheet.csId, sequenceId: sheet.d.sequenceId, marks: entries.map(([studentId, mark]) => ({ studentId, mark })) });
       entries.forEach(([sid, v]) => { sheet.orig[sid] = v; });
       sheet.dirty = {};
+      sheet.d.entered = r.entered; sheet.d.total = r.total;
       document.querySelectorAll(".tp-mark.tp-changed").forEach(el => el.classList.remove("tp-changed"));
+      tpUpdateAssignmentProgress(sheet.csId, sheet.d.sequenceId, r.entered, r.total, r.entered > 0 ? "IN_PROGRESS" : "NOT_STARTED");
       sheetMsg(t("saved") + " " + t("savedCount", { entered: r.entered, total: r.total })); updateCount();
       return true;
     } catch (err) { sheetMsg(err.message, true); return false; }
@@ -458,8 +486,20 @@
     if (!confirm(t("confirmComplete", { subject: c.subjectName, cls: c.className, n, total: sheet.d.total }))) return;
     if (!(await tpSave(true))) return;
     try {
-      await portalControlRequest("submitMarks", { classSubjectId: sheet.csId, sequenceId: sheet.d.sequenceId });
-      await tpOpenSheet(sheet.csId, sheet.d.sequenceId);
+      const r = await portalControlRequest("submitMarks", { classSubjectId: sheet.csId, sequenceId: sheet.d.sequenceId });
+      sheet.d.submitted = true;
+      sheet.d.locked = true;
+      sheet.d.entered = r.entered;
+      sheet.d.total = r.total;
+      sheet.dirty = {};
+      document.querySelectorAll(".tp-mark").forEach(el => { el.disabled = true; el.classList.remove("tp-changed"); });
+      const banner = $("tpSheetBanner");
+      if (banner) banner.innerHTML = `<div class="tp-box" style="background:#e7f6ec;border-color:#b7e1c4"><strong>${t("completeTitle")}</strong> ${t("completeBody")}</div>`;
+      const actions = $("tpSheetActions");
+      if (actions) actions.innerHTML = "";
+      tpUpdateAssignmentProgress(sheet.csId, sheet.d.sequenceId, r.entered, r.total, "SUBMITTED");
+      updateCount();
+      sheetMsg(r.message || t("completeTitle"));
     } catch (err) { sheetMsg(err.message, true); }
   };
 
@@ -721,7 +761,4 @@ window.renderTeacherAssignments = function () {
       await tpLoadProgress(progData.sequenceId);
     } catch (err) { $("tpProgMsg").style.color = "#b42318"; $("tpProgMsg").textContent = err.message; }
   };
-})();                                  
-
-
-
+})();
