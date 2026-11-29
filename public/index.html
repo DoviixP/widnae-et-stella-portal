@@ -748,12 +748,40 @@ function sideMenuMarkup(items) {
   </nav>`;
 }
 
+const adminSectionLoads = Object.create(null);
+
+function resetAdminSectionLoads() {
+  Object.keys(adminSectionLoads).forEach(k => delete adminSectionLoads[k]);
+}
+
+function ensureAdminSectionLoaded(id) {
+  const panel = document.getElementById("section-" + id);
+  if (!panel) return Promise.resolve();
+  const existing = adminSectionLoads[id];
+  if (existing) return existing;
+
+  const loaders = {
+    overview: () => loadSuperAdminDashboard(),
+    portal: () => loadPortalControlSettings(),
+    teachers: () => loadTeacherManagement(),
+    assignments: () => loadTeacherAssignments()
+  };
+  if (!loaders[id]) return Promise.resolve();
+
+  adminSectionLoads[id] = Promise.resolve().then(loaders[id]).catch(error => {
+    console.error("Section loading error:", id, error);
+    delete adminSectionLoads[id];
+  });
+  return adminSectionLoads[id];
+}
+
 function openSection(id) {
   sessionStorage.setItem("wes_active_section", id);
   document.querySelectorAll(".menu-btn").forEach(b =>
     b.classList.toggle("active", b.dataset.section === id));
   document.querySelectorAll(".section-panel").forEach(p =>
     p.classList.toggle("active", p.id === "section-" + id));
+  void ensureAdminSectionLoaded(id);
 }
 
 function startSection(items) {
@@ -765,6 +793,7 @@ function startSection(items) {
 /* ---------- Dashboard ---------- */
 
 async function showDashboard(user) {
+  resetAdminSectionLoads();
   sessionStorage.setItem("wes_user",
     JSON.stringify({ email: user.email, role: user.role }));
 
@@ -876,14 +905,9 @@ async function showDashboard(user) {
     `;
 
     startSection(menu);
-
-    if (isSuper) {
-      await loadSuperAdminDashboard();
-      
-    }
-    await loadPortalControlSettings();
-    await loadTeacherManagement();
-    await loadTeacherAssignments();
+    // Only the initially visible admin section is fetched now. Other sections
+    // are loaded the first time the administrator opens them.
+    await ensureAdminSectionLoaded(sessionStorage.getItem("wes_active_section") || menu[0].id);
 
   } else {
     content.innerHTML = `
