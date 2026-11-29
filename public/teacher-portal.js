@@ -617,18 +617,22 @@
     } catch (err) { teacherFeedback(err.message, true); }
   };
 
-     /* ───────── Absences (single absence officer) ───────── */
+/* REPLACES the whole "Absences (single absence officer)" block I gave you in teacher-portal.js
+   (from `let ab = null;` down to and including window.tpSaveAbsOfficer stays as it was — keep tpSaveAbsOfficer).
+   Per TERM, with justified + unjustified hours (steps of 0.5). */
   let ab = null;
   const absMsg = (txt, bad) => { const m = $("tpAbsMsg"); if (m) { m.textContent = txt; m.style.color = bad ? "#b42318" : "#16803c"; } };
   const abDirty = () => (ab ? Object.keys(ab.dirty).length : 0);
+  const abOk = v => v === "" || (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 999 && Math.round(Number(v) * 2) === Number(v) * 2);
+  const abVal = v => (v === null || v === undefined ? "" : String(v));
 
-  window.tpOpenAbsences = async function (classId, seqId) {
+  window.tpOpenAbsences = async function (classId, term) {
     if (ab && abDirty() && !confirm(t("unsaved"))) { renderAbs(); return; }
     $("dashboardContent").innerHTML = `<div class="user-panel"><p>${t("loading")}</p></div>`;
     try {
-      const d = await portalControlRequest("getAbsenceSheet", { classId: classId || "", sequenceId: seqId || "" });
+      const d = await portalControlRequest("getAbsenceSheet", { classId: classId || "", term: Number(term) || 1 });
       ab = { d, dirty: {}, orig: {} };
-      d.students.forEach(s => { ab.orig[s.studentId] = (s.total === null ? "" : s.total) + "|" + (s.justified === null ? "" : s.justified); });
+      d.students.forEach(s => { ab.orig[s.studentId] = abVal(s.justified) + "|" + abVal(s.unjustified); });
       renderAbs();
     } catch (err) {
       ab = null;
@@ -639,40 +643,33 @@
     if (ab && abDirty() && !confirm(t("unsaved"))) return;
     ab = null; await renderHome();
   };
-  window.tpAbsChange = function () {
-    tpOpenAbsences($("tpAbsClass").value, $("tpAbsSeq").value);
-  };
+  window.tpAbsChange = function () { tpOpenAbsences($("tpAbsClass").value, $("tpAbsTerm").value); };
 
   function renderAbs() {
     const d = ab.d;
     const clsOpts = `<option value="">${t("absPickClass")}</option>` + d.classes.map(c => `<option value="${esc(c.classId)}" ${c.classId === d.classId ? "selected" : ""}>${esc(c.className)}</option>`).join("");
-    const seqOpts = d.sequences.map(q => `<option value="${esc(q.sequenceId)}" ${q.sequenceId === d.sequenceId ? "selected" : ""}>${esc(t("seqLong"))} ${esc(q.number)}${q.open ? "" : " (" + esc(t("closed")) + ")"}</option>`).join("");
+    const termOpts = d.terms.map(n => `<option value="${n}" ${n === d.term ? "selected" : ""}>${esc(t("absTerm"))} ${n}</option>`).join("");
     const rows = d.students.map((s, i) => {
-      const ch = Object.prototype.hasOwnProperty.call(ab.dirty, s.studentId);
-      const tv = ch ? ab.dirty[s.studentId].t : (s.total === null ? "" : s.total);
-      const jv = ch ? ab.dirty[s.studentId].j : (s.justified === null ? "" : s.justified);
-      const un = (tv !== "" && !isNaN(Number(tv))) ? Math.max(0, Number(tv) - Number(jv || 0)) : "";
-      const dis = d.locked ? "disabled" : "";
+      const dv = ab.dirty[s.studentId], ch = !!dv;
+      const jv = ch ? dv.j : abVal(s.justified), uv = ch ? dv.u : abVal(s.unjustified);
       return `<tr data-sid="${esc(s.studentId)}"><td>${i + 1}</td><td>${esc(s.matricule)}</td><td>${esc(s.name)}</td>
-        <td><input class="tp-mark${ch ? " tp-changed" : ""}" data-f="t" type="text" inputmode="numeric" maxlength="3" value="${esc(tv)}" ${dis}></td>
-        <td><input class="tp-mark${ch ? " tp-changed" : ""}" data-f="j" type="text" inputmode="numeric" maxlength="3" value="${esc(jv)}" ${dis}></td>
-        <td data-f="u">${esc(un)}</td></tr>`;
+        <td><input class="tp-mark${ch ? " tp-changed" : ""}" data-f="j" type="text" inputmode="decimal" maxlength="5" value="${esc(jv)}"></td>
+        <td><input class="tp-mark${ch ? " tp-changed" : ""}" data-f="u" type="text" inputmode="decimal" maxlength="5" value="${esc(uv)}"></td></tr>`;
     }).join("");
     $("dashboardContent").innerHTML = `
       <section class="assignment-management">
         <button class="tp-btn alt" type="button" onclick="tpAbsBack()">${t("myClassesBtn")}</button>
-        <h2 style="margin-top:14px">${t("absTitle")}</h2>
+        <h2 style="margin-top:14px">${t("absTitle")} <small style="font-weight:400">${esc(d.year)}</small></h2>
         <div class="tp-bar">
           <select id="tpAbsClass" onchange="tpAbsChange()" style="padding:9px;border:1px solid #d8dee8;border-radius:7px">${clsOpts}</select>
-          <select id="tpAbsSeq" onchange="tpAbsChange()" style="padding:9px;border:1px solid #d8dee8;border-radius:7px">${seqOpts}</select>
+          <select id="tpAbsTerm" onchange="tpAbsChange()" style="padding:9px;border:1px solid #d8dee8;border-radius:7px">${termOpts}</select>
         </div>
         ${d.classId ? `
         <p style="font-size:13px;color:#53647a;margin-bottom:8px">${t("absHint")}</p>
-        ${d.locked ? `<div class="tp-box">${t("closedSeq")}</div>` : ""}
         <div class="assignment-table-wrap"><table class="assignment-table">
-          <thead><tr><th>#</th><th>${t("colMatricule")}</th><th>${t("colStudent")}</th><th>${t("absTotal")}</th><th>${t("absJust")}</th><th>${t("absUnjust")}</th></tr></thead>
-          <tbody id="tpAbsBody">${rows || `<tr><td colspan="6">${t("noStudents")}</td></tr>`}</tbody></table></div>
-        ${d.locked ? "" : `<div class="tp-bar"><button class="tp-btn" type="button" onclick="tpAbsSave()">${t("absSave")}</button></div>`}
+          <thead><tr><th>#</th><th>${t("colMatricule")}</th><th>${t("colStudent")}</th><th>${t("absJust")}</th><th>${t("absUnjust")}</th></tr></thead>
+          <tbody id="tpAbsBody">${rows || `<tr><td colspan="5">${t("noStudents")}</td></tr>`}</tbody></table></div>
+        <div class="tp-bar"><button class="tp-btn" type="button" onclick="tpAbsSave()">${t("absSave")}</button></div>
         <p id="tpAbsMsg" role="status" style="font-size:13px"></p>` : ""}
       </section>`;
     const body = $("tpAbsBody");
@@ -680,10 +677,9 @@
     body.addEventListener("input", e => {
       const el = e.target; if (!el.classList.contains("tp-mark")) return;
       const tr = el.closest("tr"), sid = tr.dataset.sid;
-      const tv = tr.querySelector('[data-f="t"]').value.trim(), jv = tr.querySelector('[data-f="j"]').value.trim();
-      if (tv + "|" + jv === ab.orig[sid]) { delete ab.dirty[sid]; tr.querySelectorAll(".tp-mark").forEach(x => x.classList.remove("tp-changed")); }
-      else { ab.dirty[sid] = { t: tv, j: jv }; tr.querySelectorAll(".tp-mark").forEach(x => x.classList.add("tp-changed")); }
-      tr.querySelector('[data-f="u"]').textContent = (tv !== "" && !isNaN(Number(tv))) ? Math.max(0, Number(tv) - Number(jv || 0)) : "";
+      const j = tr.querySelector('[data-f="j"]').value.trim().replace(",", "."), u = tr.querySelector('[data-f="u"]').value.trim().replace(",", ".");
+      if (j + "|" + u === ab.orig[sid]) { delete ab.dirty[sid]; tr.querySelectorAll(".tp-mark").forEach(x => x.classList.remove("tp-changed")); }
+      else { ab.dirty[sid] = { j, u }; tr.querySelectorAll(".tp-mark").forEach(x => x.classList.add("tp-changed")); }
     });
     body.addEventListener("keydown", e => {
       if (e.key !== "Enter" || !e.target.classList.contains("tp-mark")) return;
@@ -696,27 +692,25 @@
   window.tpAbsSave = async function () {
     const entries = Object.entries(ab.dirty);
     if (!entries.length) { absMsg(t("nothingToSave")); return; }
-    for (const [sid, v] of entries) {
-      if (v.t === "" && v.j === "") continue;
-      const n = Number(v.t), j = v.j === "" ? 0 : Number(v.j);
-      if (!Number.isInteger(n) || !Number.isInteger(j) || n < 0 || j < 0 || j > n) { absMsg(t("absInvalid"), true); return; }
-    }
+    for (const [, v] of entries) if (!abOk(v.j) || !abOk(v.u)) { absMsg(t("absInvalid"), true); return; }
     try {
-      await portalControlRequest("saveAbsences", { classId: ab.d.classId, sequenceId: ab.d.sequenceId,
-        absences: entries.map(([studentId, v]) => ({ studentId, total: v.t, justified: v.j })) });
-      entries.forEach(([sid, v]) => { ab.orig[sid] = v.t + "|" + v.j; });
+      await portalControlRequest("saveAbsences", { classId: ab.d.classId, term: ab.d.term,
+        absences: entries.map(([studentId, v]) => ({ studentId, justified: v.j, unjustified: v.u })) });
+      entries.forEach(([sid, v]) => { ab.orig[sid] = v.j + "|" + v.u; });
       ab.dirty = {};
       document.querySelectorAll("#tpAbsBody .tp-changed").forEach(el => el.classList.remove("tp-changed"));
       absMsg(t("absSaved"));
     } catch (err) { absMsg(err.message, true); }
   };
-
-  window.tpSaveAbsOfficer = async function () {
+     window.tpSaveAbsOfficer = async function () {
     try {
       const r = await portalControlRequest("setAbsenceTeacher", { teacherId: $("absOfficer").value });
       assignmentFeedback(r.message);
     } catch (err) { assignmentFeedback(err.message, true); }
   };
+/* i18n: add to en:  absTerm: "Term", absHint: "Hours in steps of 0.5. Leave both boxes empty for a student with no absence."
+         add to fr:  absTerm: "Trimestre", absHint: "Heures par pas de 0,5. Laissez les deux cases vides pour un élève sans absence."
+   and change absInvalid to: en "Hours must be between 0 and 999, in steps of 0.5." / fr "Les heures doivent être entre 0 et 999, par pas de 0,5." */
 
   /* ───────── 4) Admin: assignments + auto-assign ───────── */
   window.assignmentManagementMarkup = function () {
