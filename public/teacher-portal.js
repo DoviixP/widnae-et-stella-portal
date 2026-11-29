@@ -293,6 +293,7 @@
   };
 
   let tpUser = null, sheet = null;
+  let myAssignmentsCache = null, myAssignmentsCacheAt = 0;
 
   async function teacherHome(user) {
      sessionStorage.setItem("wes_user", JSON.stringify({
@@ -301,6 +302,7 @@
 }));
      window.addEventListener("beforeunload", e => { if (sheet && dirtyCount()) { e.preventDefault(); e.returnValue = ""; } });
     tpUser = user; sheet = null;
+    myAssignmentsCache = null; myAssignmentsCacheAt = 0;
     $("loginSection").style.display = "none";
     $("dashboard").style.display = "block";
     $("userEmail").textContent = user.displayName || user.username || user.email || "";
@@ -327,7 +329,14 @@
 
   async function tpLoadMine() {
     try {
-      const r = await portalControlRequest("getMyAssignments");
+      let r = myAssignmentsCache;
+      // Returning from a mark sheet reuses the existing assignment summary for
+      // 30 seconds; the server still rechecks authorization when a sheet opens.
+      if (!r || Date.now() - myAssignmentsCacheAt > 30000) {
+        r = await portalControlRequest("getMyAssignments");
+        myAssignmentsCache = r;
+        myAssignmentsCacheAt = Date.now();
+      }
       const items = r.assignments || [], seqs = r.sequences || [];
       const chip = (q, p) => {
         const st = p ? p.status : "NONE";
@@ -712,4 +721,7 @@ window.renderTeacherAssignments = function () {
       await tpLoadProgress(progData.sequenceId);
     } catch (err) { $("tpProgMsg").style.color = "#b42318"; $("tpProgMsg").textContent = err.message; }
   };
-})();
+})();                                  
+
+
+
