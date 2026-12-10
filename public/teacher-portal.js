@@ -2,7 +2,7 @@
    admin login management and assignment tools. Loaded AFTER the main script in index.html.
    Bilingual: English / French. Only interface text is translated; names of classes,
    subjects, teachers and students always come from the data and are never changed. */
-<script src="portal-readonly.js"></script>
+
 (function () {
   const $ = id => document.getElementById(id);
   const esc = v => escapeTeacherText(v);
